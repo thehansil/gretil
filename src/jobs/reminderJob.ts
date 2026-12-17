@@ -3,11 +3,25 @@ import { Client, EmbedBuilder } from "discord.js";
 import Reminder from "../models/Reminder.js";
 import logError from "../helpers/logError.js";
 import { DiscordAPIError } from "discord.js";
+import connectDB from "../helpers/dbInitialize.js";
 
 export default function startReminderJob(client: Client) {
+  let reminderRetrievalErrorReported = false;
+  let isRunning = false;
+
   cron.schedule("* * * * *", async () => {
+    if (isRunning) {
+      return;
+    }
+    isRunning = true;
+
     try {
+      await connectDB();
       const reminders = await Reminder.find({ remindAt: { $lte: new Date() } });
+      if (reminderRetrievalErrorReported) {
+        console.info("Reminder retrieval recovered.");
+        reminderRetrievalErrorReported = false;
+      }
 
       for (const reminder of reminders) {
         try {
@@ -67,7 +81,12 @@ export default function startReminderJob(client: Client) {
         }
       }
     } catch (error) {
-      await logError(client, error, "Error retrieving reminders.");
+      if (!reminderRetrievalErrorReported) {
+        reminderRetrievalErrorReported = true;
+        await logError(client, error, "Error retrieving reminders.");
+      }
+    } finally {
+      isRunning = false;
     }
   });
 }
